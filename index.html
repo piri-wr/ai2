@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>발표 순서 룰렛</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f0f4f8; /* 부드러운 배경색 */
+            overflow-x: hidden;
+        }
+
+        /* 룰렛 컨테이너 설정 */
+        .roulette-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            aspect-ratio: 1 / 1;
+            margin: 0 auto;
+            border-radius: 50%;
+            background: linear-gradient(145deg, #e2e8f0, #ffffff);
+            box-shadow: 10px 10px 30px #cbd5e1, -10px -10px 30px #ffffff;
+            padding: 15px; /* 입체적인 테두리 역할 */
+        }
+
+        /* 룰렛 캔버스 */
+        #roulette-canvas {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            transition: transform 5s cubic-bezier(0.1, 0.8, 0.1, 1); /* 회전 애니메이션 부드럽게 */
+        }
+
+        /* 입체감을 위한 내부 그림자 오버레이 */
+        .roulette-overlay {
+            position: absolute;
+            top: 15px; left: 15px; right: 15px; bottom: 15px;
+            border-radius: 50%;
+            box-shadow: inset 0 10px 20px rgba(0,0,0,0.4), inset 0 -5px 10px rgba(255,255,255,0.5);
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* 룰렛 지침(핀) */
+        .roulette-pin {
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 35px solid #dc2626; /* 빨간색 핀 */
+            z-index: 10;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
+        }
+        .roulette-pin::after {
+            content: '';
+            position: absolute;
+            top: -35px;
+            left: -8px;
+            width: 16px;
+            height: 16px;
+            background-color: #991b1b;
+            border-radius: 50%;
+            box-shadow: inset -2px -2px 4px rgba(0,0,0,0.3);
+        }
+
+        /* 결과 리스트 아이템 스타일 */
+        .list-item {
+            transition: all 0.3s ease;
+        }
+        .list-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+
+        /* 버튼 호버 효과 */
+        .btn-spin {
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .btn-spin:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+        }
+        .btn-spin:disabled {
+            background-color: #9ca3af;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        /* 결과 강조 애니메이션 */
+        @keyframes highlight {
+            0% { background-color: #fef08a; transform: scale(1.05); }
+            100% { background-color: white; transform: scale(1); }
+        }
+        .highlight-result {
+            animation: highlight 1s ease-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 flex items-center justify-center">
+
+    <div class="max-w-6xl w-full mx-auto bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row">
+        
+        <!-- 왼쪽: 룰렛 영역 -->
+        <div class="w-full md:w-1/2 p-8 border-b md:border-b-0 md:border-r border-gray-200 flex flex-col items-center bg-gray-50">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">Keep Writing Club</h1>
+            <p class="text-gray-500 mb-8 text-center" id="subtitle-text"></p>
+
+            <div class="roulette-container mb-8">
+                <div class="roulette-pin"></div>
+                <div class="roulette-overlay"></div>
+                <canvas id="roulette-canvas" width="400" height="400"></canvas>
+            </div>
+
+            <div class="w-full max-w-xs flex flex-col gap-3">
+                <button id="spin-btn" class="btn-spin w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg text-lg flex items-center justify-center">
+                    <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    돌리기!
+                </button>
+                <button id="spin-all-btn" class="btn-spin w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg flex items-center justify-center">
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    한 번에 다 뽑기
+                </button>
+                <button id="reset-btn" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium py-2 px-4 rounded-lg transition-colors mt-1">
+                    초기화
+                </button>
+                <button id="settings-btn" class="w-full bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium py-2 px-4 rounded-lg transition-colors mt-1 flex items-center justify-center shadow-sm">
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    참가자 설정
+                </button>
+            </div>
+            
+            <div id="result-message" class="mt-6 text-xl font-bold text-blue-600 h-8 flex items-center justify-center opacity-0 transition-opacity duration-300">
+                <!-- 결과 텍스트가 표시될 영역 -->
+            </div>
+        </div>
+
+        <!-- 오른쪽: 전체 순서 리스트 영역 -->
+        <div class="w-full md:w-1/2 p-8 bg-white flex flex-col">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-bold text-gray-800 flex items-center">
+                    <svg class="w-6 h-6 mr-2 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
+                    순서 보기
+                </h2>
+                <span class="bg-blue-100 text-blue-800 text-sm font-semibold px-3 py-1 rounded-full" id="progress-text">0 / 9 확정</span>
+            </div>
+            
+            <div class="flex-grow overflow-y-auto pr-2 custom-scrollbar">
+                <ul id="order-list" class="space-y-3">
+                    <!-- 리스트 아이템이 JS를 통해 생성됩니다 -->
+                </ul>
+            </div>
+            
+            <div class="mt-6 pt-4 border-t border-gray-100 text-sm text-gray-500 text-center">
+                룰렛을 돌려 순서를 하나씩 확정하세요.<br>
+                결정된 사람은 룰렛에서 자동으로 제외됩니다.
+            </div>
+        </div>
+    </div>
+
+    <!-- 참가자 설정 모달 -->
+    <div id="participant-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm transition-opacity">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 flex flex-col max-h-[80vh] m-4">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-bold text-gray-800">참가자 설정</h2>
+                <button id="close-modal-btn" class="text-gray-500 hover:text-gray-800 transition-colors">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            
+            <div class="flex gap-2 mb-4">
+                <input type="text" id="new-participant-input" class="flex-grow border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="새 참가자 이름 (엔터로 추가)">
+                <button id="add-participant-btn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap">추가</button>
+            </div>
+            
+            <div class="flex-grow overflow-y-auto pr-2 custom-scrollbar">
+                <ul id="participant-settings-list" class="space-y-2">
+                    <!-- 참가자 리스트가 JS로 렌더링됩니다 -->
+                </ul>
+            </div>
+            
+            <div class="mt-4 pt-4 border-t border-gray-200">
+                <button id="save-participants-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition-colors">
+                    저장 및 룰렛 초기화
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // 초기 데이터 설정
+            let totalParticipants = 9;
+            let participants = [];
+            for (let i = 1; i <= totalParticipants; i++) {
+                participants.push(`발표자 ${i}`);
+            }
+            let tempParticipants = []; // 모달용 임시 배열
+
+            // 상태 관리
+            let availableParticipants = [...participants]; // 아직 순서가 안 정해진 사람
+            let selectedOrder = new Array(totalParticipants).fill(null); // 확정된 순서 [순서1, 순서2, ...]
+            let currentRotation = 0;
+            let isSpinning = false;
+            let currentSelectingIndex = 0; // 현재 몇 번째 순서를 정하고 있는지 (0부터 시작)
+
+            // DOM 요소 참조
+            const canvas = document.getElementById('roulette-canvas');
+            const ctx = canvas.getContext('2d');
+            const spinBtn = document.getElementById('spin-btn');
+            const spinAllBtn = document.getElementById('spin-all-btn');
+            const resetBtn = document.getElementById('reset-btn');
+            const settingsBtn = document.getElementById('settings-btn');
+            
+            const orderListElement = document.getElementById('order-list');
+            const progressText = document.getElementById('progress-text');
+            const resultMessage = document.getElementById('result-message');
+            const subtitleText = document.getElementById('subtitle-text');
+
+            // 모달 DOM 참조
+            const participantModal = document.getElementById('participant-modal');
+            const closeModalBtn = document.getElementById('close-modal-btn');
+            const newParticipantInput = document.getElementById('new-participant-input');
+            const addParticipantBtn = document.getElementById('add-participant-btn');
+            const participantSettingsList = document.getElementById('participant-settings-list');
+            const saveParticipantsBtn = document.getElementById('save-participants-btn');
+
+            // 색상 팔레트 (9개 이상의 색상)
+            const colors = [
+                '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', 
+                '#98D8C8', '#F06292', '#AED581', '#FFD54F', '#7986CB', '#A1887F'
+            ];
+
+            // 순서 리스트 렌더링
+            function renderList() {
+                orderListElement.innerHTML = '';
+                
+                for (let i = 0; i < totalParticipants; i++) {
+                    const li = document.createElement('li');
+                    li.className = `list-item flex items-center p-3 rounded-lg border ${
+                        selectedOrder[i] ? 'bg-white border-green-200' : 'bg-gray-50 border-gray-100'
+                    }`;
+                    
+                    // 순서 번호 뱃지
+                    const numBadge = document.createElement('div');
+                    numBadge.className = `flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm mr-4 ${
+                        selectedOrder[i] 
+                            ? 'bg-green-500 text-white' 
+                            : (i === currentSelectingIndex ? 'bg-blue-500 text-white animate-pulse' : 'bg-gray-200 text-gray-500')
+                    }`;
+                    numBadge.textContent = i + 1;
+                    
+                    // 발표자 이름
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = `flex-grow font-medium ${
+                        selectedOrder[i] ? 'text-gray-800' : 'text-gray-400'
+                    }`;
+                    nameSpan.textContent = selectedOrder[i] || '대기 중...';
+
+                    // 아이콘 (선택됨 표시)
+                    if (selectedOrder[i]) {
+                        const checkIcon = document.createElement('div');
+                        checkIcon.innerHTML = `<svg class="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`;
+                        li.appendChild(numBadge);
+                        li.appendChild(nameSpan);
+                        li.appendChild(checkIcon);
+                    } else {
+                        li.appendChild(numBadge);
+                        li.appendChild(nameSpan);
+                    }
+
+                    // 방금 뽑힌 항목 강조
+                    if (selectedOrder[i] && i === currentSelectingIndex - 1 && !isSpinning) {
+                        li.classList.add('highlight-result');
+                    }
+
+                    orderListElement.appendChild(li);
+                }
+
+                progressText.textContent = `${currentSelectingIndex} / ${totalParticipants} 확정`;
+                if(subtitleText) subtitleText.textContent = `총 ${totalParticipants}명의 발표 순서를 공정하게 정해보세요!`;
+                
+                // 모든 순서가 정해지면 버튼 비활성화
+                if (totalParticipants > 0 && currentSelectingIndex >= totalParticipants) {
+                    spinBtn.disabled = true;
+                    spinBtn.innerHTML = '완료되었습니다!';
+                    spinBtn.classList.replace('bg-blue-600', 'bg-green-600');
+                    spinBtn.classList.replace('hover:bg-blue-700', 'hover:bg-green-700');
+                    spinAllBtn.disabled = true;
+                    spinAllBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                } else if (totalParticipants > 0) {
+                    spinBtn.disabled = false;
+                    spinBtn.innerHTML = `<svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> ${currentSelectingIndex + 1}번째 순서 뽑기!`;
+                    spinAllBtn.disabled = false;
+                    spinAllBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                } else {
+                    spinBtn.disabled = true;
+                    spinBtn.innerHTML = '참가자를 추가해주세요';
+                    spinAllBtn.disabled = true;
+                    spinAllBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                }
+            }
+
+            // 헥사코드 색상 밝기 조절 헬퍼 함수
+            function adjustColorBrightness(color, amount) {
+                return '#' + color.replace(/^#/, '').replace(/../g, color => 
+                    ('0'+Math.min(255, Math.max(0, parseInt(color, 16) + amount)).toString(16)).substr(-2)
+                );
+            }
+
+            // 룰렛 그리기
+            function drawRoulette() {
+                const numSlices = availableParticipants.length;
+                if (numSlices === 0) {
+                    // 남은 사람이 없으면 룰렛을 비움
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.beginPath();
+                    ctx.arc(canvas.width / 2, canvas.height / 2, canvas.width / 2 - 10, 0, 2 * Math.PI);
+                    ctx.fillStyle = '#e5e7eb';
+                    ctx.fill();
+                    ctx.fillStyle = '#9ca3af';
+                    ctx.font = '24px Noto Sans KR';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('완료', canvas.width / 2, canvas.height / 2);
+                    return;
+                }
+
+                const sliceAngle = (2 * Math.PI) / numSlices;
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+                const radius = Math.min(centerX, centerY) - 10; // 여백 약간
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                for (let i = 0; i < numSlices; i++) {
+                    const startAngle = i * sliceAngle - Math.PI / 2; // -90도에서 시작 (12시 방향)
+                    const endAngle = startAngle + sliceAngle;
+
+                    // 부채꼴 그리기
+                    ctx.beginPath();
+                    ctx.moveTo(centerX, centerY);
+                    ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                    ctx.closePath();
+                    
+                    // 색상 지정 (안정성을 위해 참가자 원래 인덱스 기반으로 색상 고정 시도)
+                    const originalIndex = participants.indexOf(availableParticipants[i]);
+                    const baseColor = colors[originalIndex % colors.length];
+                    
+                    // 입체감을 위한 방사형 그라데이션 적용
+                    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
+                    gradient.addColorStop(0, '#ffffff'); // 중심은 밝게
+                    gradient.addColorStop(0.2, baseColor); // 약간 퍼진 후 본래 색
+                    gradient.addColorStop(1, adjustColorBrightness(baseColor, -30)); // 테두리는 어둡게
+                    
+                    ctx.fillStyle = gradient;
+                    ctx.fill();
+
+                    // 테두리
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+                    ctx.stroke();
+
+                    // 텍스트 그리기
+                    ctx.save();
+                    ctx.translate(centerX, centerY);
+                    // 텍스트를 부채꼴 중앙에 위치시키기 위한 회전
+                    ctx.rotate(startAngle + sliceAngle / 2);
+                    
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 18px Noto Sans KR';
+                    
+                    // 텍스트 그림자 추가로 가독성 향상
+                    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+                    ctx.shadowBlur = 4;
+                    
+                    // 텍스트 그리기 (중심에서 바깥쪽으로)
+                    ctx.fillText(availableParticipants[i], radius - 20, 0);
+                    ctx.restore();
+                }
+
+                // 룰렛 중심 원 그리기 (디자인)
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius * 0.15, 0, 2 * Math.PI);
+                
+                // 중심 원 입체감 그라데이션
+                const centerGradient = ctx.createRadialGradient(centerX - 5, centerY - 5, 0, centerX, centerY, radius * 0.15);
+                centerGradient.addColorStop(0, '#ffffff');
+                centerGradient.addColorStop(1, '#e5e7eb');
+                
+                ctx.fillStyle = centerGradient;
+                ctx.fill();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#d1d5db';
+                ctx.stroke();
+                
+                // 가운데 조그만 핀 추가
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius * 0.04, 0, 2 * Math.PI);
+                ctx.fillStyle = '#9ca3af';
+                ctx.fill();
+            }
+
+            // 룰렛 돌리기
+            function spin() {
+                if (isSpinning || availableParticipants.length === 0) return;
+                
+                isSpinning = true;
+                spinBtn.disabled = true;
+                resultMessage.style.opacity = '0';
+                
+                // 남은 항목 수
+                const numSlices = availableParticipants.length;
+                
+                // 랜덤 회전 각도 계산 (최소 5바퀴 + 랜덤)
+                const minSpins = 5;
+                const randomDegree = Math.floor(Math.random() * 360);
+                const totalDegree = (minSpins * 360) + randomDegree;
+                
+                // 누적 회전값에 추가
+                currentRotation += totalDegree;
+                
+                // CSS transform 적용
+                canvas.style.transform = `rotate(${currentRotation}deg)`;
+                
+                // 애니메이션 종료 후 결과 처리
+                setTimeout(() => {
+                    // 결과 인덱스 계산
+                    // 1. 현재 회전 각도를 360으로 나눈 나머지 계산
+                    const normalizedRotation = currentRotation % 360;
+                    
+                    // 2. 12시 방향(핀 위치)은 CSS 회전의 반대 방향이므로 360에서 뺌
+                    // 슬라이스가 그려진 시작 각도가 이미 반영되어 있으므로 각도만으로 계산
+                    let resultAngle = 360 - normalizedRotation;
+                    if (resultAngle === 360) resultAngle = 0;
+                    
+                    // 3. 각 부채꼴의 크기
+                    const sliceAngleDegree = 360 / numSlices;
+                    
+                    // 4. 결과 인덱스 (어떤 부채꼴에 핀이 위치하는지)
+                    let winnerIndex = Math.floor(resultAngle / sliceAngleDegree);
+                    
+                    const selectedParticipant = availableParticipants[winnerIndex];
+                    
+                    // 결과 처리
+                    processResult(selectedParticipant, winnerIndex);
+                    
+                }, 5000); // CSS transition 시간(5s)과 동일해야 함
+            }
+
+            // 결과 처리 함수
+            function processResult(winnerName, winnerIndex) {
+                // 순서 리스트에 추가
+                selectedOrder[currentSelectingIndex] = winnerName;
+                
+                // 남은 명단에서 제거
+                availableParticipants.splice(winnerIndex, 1);
+                
+                // 인덱스 증가
+                currentSelectingIndex++;
+                
+                // 메시지 표시
+                resultMessage.textContent = `🎉 ${currentSelectingIndex}번째 발표자: ${winnerName} 🎉`;
+                resultMessage.style.opacity = '1';
+                
+                // 팡파레 효과 (마지막 뽑기면 그랜드 폭죽, 아니면 일반 폭죽)
+                if (currentSelectingIndex >= totalParticipants) {
+                    fireGrandConfetti();
+                } else {
+                    fireConfetti();
+                }
+                
+                // UI 업데이트
+                renderList();
+                
+                // 룰렛을 남은 인원으로 다시 그리기 (애니메이션 없이)
+                // 캔버스 회전 초기화
+                canvas.style.transition = 'none';
+                currentRotation = 0;
+                canvas.style.transform = `rotate(0deg)`;
+                
+                // 강제 리플로우를 위해 잠시 대기 후 트랜지션 복구
+                setTimeout(() => {
+                    drawRoulette();
+                    canvas.style.transition = 'transform 5s cubic-bezier(0.1, 0.8, 0.1, 1)';
+                    isSpinning = false;
+                    
+                    // 모든 순서가 정해지지 않았으면 버튼 활성화
+                    if (currentSelectingIndex < totalParticipants) {
+                        spinBtn.disabled = false;
+                    }
+                }, 50);
+            }
+
+            // 초기화 로직
+            function reset() {
+                totalParticipants = participants.length;
+                availableParticipants = [...participants];
+                selectedOrder = new Array(totalParticipants).fill(null);
+                currentSelectingIndex = 0;
+                currentRotation = 0;
+                
+                canvas.style.transition = 'none';
+                canvas.style.transform = `rotate(0deg)`;
+                
+                resultMessage.style.opacity = '0';
+                
+                // 강제 리플로우
+                void canvas.offsetWidth;
+                canvas.style.transition = 'transform 5s cubic-bezier(0.1, 0.8, 0.1, 1)';
+                
+                // 버튼 스타일 초기화
+                if (spinBtn.classList.contains('bg-green-600')) {
+                    spinBtn.classList.replace('bg-green-600', 'bg-blue-600');
+                    spinBtn.classList.replace('hover:bg-green-700', 'hover:bg-blue-700');
+                }
+                
+                drawRoulette();
+                renderList();
+            }
+
+            // 팡파레 효과 함수 (단일)
+            function fireConfetti() {
+                confetti({
+                    particleCount: 100,
+                    spread: 70,
+                    origin: { y: 0.6 },
+                    colors: ['#26ccff', '#a25afd', '#ff5e7e', '#88ff5a', '#fcff42', '#ffa62d', '#ff36ff']
+                });
+            }
+
+            // 팡파레 효과 함수 (그랜드: 전체 뽑기용)
+            function fireGrandConfetti() {
+                const duration = 3000;
+                const end = Date.now() + duration;
+
+                (function frame() {
+                    confetti({
+                        particleCount: 5,
+                        angle: 60,
+                        spread: 55,
+                        origin: { x: 0 },
+                        colors: ['#26ccff', '#a25afd', '#ff5e7e', '#88ff5a', '#fcff42', '#ffa62d', '#ff36ff']
+                    });
+                    confetti({
+                        particleCount: 5,
+                        angle: 120,
+                        spread: 55,
+                        origin: { x: 1 },
+                        colors: ['#26ccff', '#a25afd', '#ff5e7e', '#88ff5a', '#fcff42', '#ffa62d', '#ff36ff']
+                    });
+
+                    if (Date.now() < end) {
+                        requestAnimationFrame(frame);
+                    }
+                }());
+            }
+
+            // 한 번에 다 뽑기 기능
+            function assignAllAtOnce() {
+                if (isSpinning || availableParticipants.length === 0) return;
+                
+                // 배열 무작위 섞기 (피셔-예이츠 셔플 알고리즘)
+                const shuffled = [...availableParticipants];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                
+                // 남은 자리에 모두 배정
+                for (let i = 0; i < shuffled.length; i++) {
+                    selectedOrder[currentSelectingIndex + i] = shuffled[i];
+                }
+                
+                // 상태 업데이트
+                currentSelectingIndex += shuffled.length;
+                availableParticipants = [];
+                
+                // 메시지 표시
+                resultMessage.textContent = `🎉 모든 발표 순서가 정해졌습니다! 🎉`;
+                resultMessage.style.opacity = '1';
+                
+                // UI 및 룰렛 업데이트
+                renderList();
+                drawRoulette();
+                
+                // 화려한 팡파레
+                fireGrandConfetti();
+            }
+
+            // 이벤트 리스너
+            spinBtn.addEventListener('click', spin);
+            spinAllBtn.addEventListener('click', assignAllAtOnce);
+            resetBtn.addEventListener('click', () => {
+                // 경고창 대신 즉시 실행 (요구사항 반영)
+                reset();
+            });
+
+            // 모달 및 참가자 관리 로직
+            function openModal() {
+                tempParticipants = [...participants];
+                renderModalList();
+                participantModal.classList.remove('hidden');
+                setTimeout(() => { newParticipantInput.focus(); }, 100);
+            }
+
+            function closeModal() {
+                participantModal.classList.add('hidden');
+                newParticipantInput.value = '';
+            }
+
+            function renderModalList() {
+                participantSettingsList.innerHTML = '';
+                
+                if (tempParticipants.length === 0) {
+                    participantSettingsList.innerHTML = '<li class="text-center text-gray-500 py-4">참가자가 없습니다.</li>';
+                    return;
+                }
+
+                tempParticipants.forEach((name, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'flex items-center gap-2 p-2 bg-gray-50 rounded-lg border border-gray-200 transition-all hover:shadow-sm';
+                    
+                    const numBadge = document.createElement('div');
+                    numBadge.className = 'flex-shrink-0 w-6 h-6 rounded-full bg-gray-300 text-white flex items-center justify-center text-xs font-bold';
+                    numBadge.textContent = index + 1;
+                    
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.value = name;
+                    input.className = 'flex-grow bg-transparent border-b border-transparent hover:border-gray-300 focus:border-blue-500 focus:outline-none px-1 transition-colors';
+                    input.addEventListener('change', (e) => {
+                        const newName = e.target.value.trim();
+                        if (newName) {
+                            tempParticipants[index] = newName;
+                        } else {
+                            e.target.value = name; // 빈칸이면 원래 이름으로 복구
+                        }
+                    });
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.className = 'text-red-400 hover:text-red-600 p-1 transition-colors';
+                    deleteBtn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>';
+                    deleteBtn.title = "삭제";
+                    deleteBtn.addEventListener('click', () => {
+                        tempParticipants.splice(index, 1);
+                        renderModalList();
+                    });
+
+                    li.appendChild(numBadge);
+                    li.appendChild(input);
+                    li.appendChild(deleteBtn);
+                    participantSettingsList.appendChild(li);
+                });
+            }
+
+            function addNewParticipant() {
+                const name = newParticipantInput.value.trim();
+                if (name) {
+                    tempParticipants.push(name);
+                    newParticipantInput.value = '';
+                    renderModalList();
+                    
+                    // 스크롤 맨 아래로 이동
+                    setTimeout(() => {
+                        participantSettingsList.parentElement.scrollTop = participantSettingsList.parentElement.scrollHeight;
+                    }, 50);
+                }
+            }
+
+            settingsBtn.addEventListener('click', openModal);
+            closeModalBtn.addEventListener('click', closeModal);
+            
+            addParticipantBtn.addEventListener('click', addNewParticipant);
+            newParticipantInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') addNewParticipant();
+            });
+
+            saveParticipantsBtn.addEventListener('click', () => {
+                // 저장 후 즉시 룰렛을 새 리스트로 교체
+                participants = [...tempParticipants];
+                reset();
+                closeModal();
+            });
+
+            // 모달 바깥 영역(배경) 클릭 시 닫기
+            participantModal.addEventListener('click', (e) => {
+                if (e.target === participantModal) {
+                    closeModal();
+                }
+            });
+
+            // 초기 렌더링
+            drawRoulette();
+            renderList();
+        });
+    </script>
+</body>
+</html>
